@@ -9,12 +9,12 @@ Pushes to `main` run `.github/workflows/deploy.yml`, which builds the API image 
 <!-- sdlc:auto:start environments -->
 | Name | Service | Runtime | Scaling | Environment |
 |---|---|---|---|---|
-| spa-host | React 19 static SPA | Static hosting (AWS Amplify Hosting / S3 + CloudFront) on its own origin | CDN-served static assets | dev |
-| api-service | FastAPI 0.115 under Uvicorn | AWS App Runner (container) on its own origin | 1 instance in dev, horizontal later | dev |
-| postgres | PostgreSQL 16 | Amazon RDS for PostgreSQL 16 | Single instance (dev tier) | dev |
-| document-bucket | Amazon S3 | S3 private bucket | Managed | dev |
-| sendgrid | SendGrid | SaaS transactional email | Managed | dev |
-| google-maps | Google Maps Platform | SaaS maps/geocoding API called from the browser | Managed | dev |
+| SPA Host | React 19 static build served from its own origin (S3 + CloudFront static hosting) | Static assets | CDN edge cache | dev |
+| API Service | FastAPI 0.115 under Uvicorn on a container host (ECS/App Runner) | Python 3.12 | 1 instance in dev, horizontal later | dev |
+| Database | Amazon RDS for PostgreSQL 16 | PostgreSQL 16 | Single instance (dev tier) | dev |
+| Document Bucket | Amazon S3 (private bucket, presigned access) | S3 | Managed | dev |
+| Maps Provider | Google Maps Platform (browser JS + geocoding) | External SaaS | Managed | dev |
+| Email Provider | SendGrid transactional email | External SaaS | Managed | dev |
 <!-- sdlc:auto:end environments -->
 
 <!-- sdlc:auto:start live -->
@@ -24,17 +24,16 @@ _Not deployed yet._
 <!-- sdlc:auto:start topology -->
 ```mermaid
 graph LR
-  n_spa_host["spa-host<br/>React 19 static SPA"]
-  n_api_service["api-service<br/>FastAPI 0.115 under Uvicorn"]
-  n_postgres["postgres<br/>PostgreSQL 16"]
-  n_document_bucket["document-bucket<br/>Amazon S3"]
-  n_sendgrid["sendgrid<br/>SendGrid"]
-  n_google_maps["google-maps<br/>Google Maps Platform"]
-  n_spa_host -->|"HTTPS (Authorization: Bearer)"| n_api_service
-  n_spa_host -->|"HTTPS"| n_google_maps
-  n_api_service -->|"TLS (PostgreSQL wire)"| n_postgres
-  n_api_service -->|"HTTPS (AWS SDK / pre-signed URLs)"| n_document_bucket
-  n_api_service -->|"HTTPS (SendGrid API)"| n_sendgrid
-  n_spa_host -->|"HTTPS (pre-signed URL download)"| n_document_bucket
+  n_SPA_Host["SPA Host<br/>React 19 static build served from its own origin (S3 + CloudFront static hosting)"]
+  n_API_Service["API Service<br/>FastAPI 0.115 under Uvicorn on a container host (ECS/App Runner)"]
+  n_Database["Database<br/>Amazon RDS for PostgreSQL 16"]
+  n_Document_Bucket["Document Bucket<br/>Amazon S3 (private bucket, presigned access)"]
+  n_Maps_Provider["Maps Provider<br/>Google Maps Platform (browser JS + geocoding)"]
+  n_Email_Provider["Email Provider<br/>SendGrid transactional email"]
+  n_SPA_Host -->|"HTTPS (Authorization: Bearer)"| n_API_Service
+  n_SPA_Host -->|"HTTPS"| n_Maps_Provider
+  n_API_Service -->|"PostgreSQL/TLS"| n_Database
+  n_API_Service -->|"HTTPS (SDK + presigned URLs)"| n_Document_Bucket
+  n_API_Service -->|"HTTPS"| n_Email_Provider
 ```
 <!-- sdlc:auto:end topology -->

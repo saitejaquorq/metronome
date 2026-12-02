@@ -5,132 +5,139 @@
 <!-- sdlc:auto:start narrative -->
 ## Summary
 
-### REQ-TECHSTACK · approved · source: requirements:technology stack
+### REQ-TECH-STACK · approved · source: requirements:technology-stack
 
-Product owner approved a fixed technology stack; design must follow it exactly.
+Product owner approved an exact technology stack: FastAPI backend, PostgreSQL database, AWS cloud, React frontend.
 
-Backend: FastAPI 0.115 — manages accounts, trips, timeline items, document uploads and view-only share links; chosen for fast JSON APIs, request validation, and auto-generated docs for the React front end. Cloud: AWS — hosts S3-compatible document storage, managed PostgreSQL, and app hosting under one roof at low cost, scaling region by region. Database: PostgreSQL 16 — models relational ownership (users→trips→items), enforces per-user privacy and supports account-deletion cascades. Frontend: React 19 — supports the single-page, stateful, component-heavy interface (drag-to-timeline, map, document preview) and must be responsive on phone browsers.
+- Backend: FastAPI 0.115 -- clean, fast Python framework for JSON APIs over accounts, trips, items, uploads and share links, with built-in request validation and auto-generated docs.
+- Cloud: AWS -- S3-compatible storage for uploaded tickets/PDFs, managed PostgreSQL, and app hosting under one roof with a low-cost starting tier for a free-at-launch, global-consumer product.
+- Database: PostgreSQL 16 -- models relational ownership (users own trips, trips contain dated items, items carry location pins and document references, share links grant read-only access), enforces per-user privacy and supports account-deletion cleanly.
+- Frontend: React 19 -- supports the single interactive page (drag items into a day-by-day timeline, open a map, preview documents) with no reloads, and a mature responsive/mobile ecosystem.
 
-### REQ-SERVICES · approved · source: requirements:services
+### REQ-SERVICES · approved · source: requirements:runtime-needs
 
-Three external runtime services are approved for file storage, maps, and transactional email.
+Three external services are required at runtime: file storage, maps, and transactional email, each with named env vars.
 
-File storage: Amazon S3 (saas) — env vars AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, S3_BUCKET; stores tickets/confirmations/PDFs privately per user, outside the database. Maps: Google Maps Platform (custom) — env var GOOGLE_MAPS_API_KEY; displays location pins and geocodes places. Email: SendGrid (saas) — env var SENDGRID_API_KEY; delivers verification and password-reset emails for email/password accounts. Full API key list required by the app: AWS_ACCESS_KEY_ID, AWS_REGION, AWS_SECRET_ACCESS_KEY, GOOGLE_MAPS_API_KEY, S3_BUCKET, SENDGRID_API_KEY.
+- File storage: Amazon S3 (saas) -- env AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, S3_BUCKET; stores ticket/confirmation/PDF uploads privately per user, cheaply, outside the database.
+- Maps: Google Maps Platform (custom) -- env GOOGLE_MAPS_API_KEY; displays maps and geocodes places for item location pins.
+- Email: SendGrid (saas) -- env SENDGRID_API_KEY; delivers verification and password-reset email for email/password accounts.
+Required API keys overall: AWS_ACCESS_KEY_ID, AWS_REGION, AWS_SECRET_ACCESS_KEY, GOOGLE_MAPS_API_KEY, S3_BUCKET, SENDGRID_API_KEY.
 
 ### REQ-SCOPE · approved · source: requirements:scope
 
-Delivery scope is lightweight MVP; defines what is in and explicitly out of scope.
+Delivery scope is lightweight, version 1, covering email/password trip planning, timelines, maps, documents and read-only sharing; booking, parsing, collaboration, weather/calendar and native apps are excluded.
 
-In scope: email/password sign-up and login; creating multiple trips with dates and destination; day-by-day trip timeline; adding flights, accommodation, activities, transport and notes as items; editing/deleting trips and items; personal trips dashboard; trips kept private to owner; email/password accounts only (no social/SSO). Out of scope (not to be designed or built): in-app search/booking of flights, hotels or activities through providers; automatic parsing of confirmation emails/PDFs to build itineraries; real-time multi-user collaborative editing of a shared itinerary; weather forecasts per destination; calendar export/sync (.ics, Google/Apple calendar); native iOS/Android mobile applications.
+In scope: email and password sign-up/login; creating multiple trips with dates and destination; day-by-day trip timeline; adding flights, accommodation, activities, transport and notes as items; editing/deleting trips and items; personal trips dashboard; trips private to their owner; email/password accounts only (no social/SSO).
+Out of scope: in-app search/booking of flights, hotels or activities through providers; automatic parsing of confirmation emails/PDFs to build itineraries; real-time multi-user collaborative editing; weather forecasts and calendar export/sync (.ics, Google/Apple calendar); native iOS/Android apps.
 
-### REQ-FEAT-ACCOUNTS · approved · source: requirements:Sign-in & accounts
+### REQ-FEAT-ACCOUNTS · approved · source: requirements:functional:sign-in-accounts
 
-Email/password account lifecycle: sign-up, sign-in, sign-out, and account deletion.
+Email/password account lifecycle: sign up, sign in, sign out, and full account/data deletion.
 
-- Sign up with email and password: new visitor creates an account with email + password meeting minimum requirements, then is signed in; duplicate email, invalid email format, or invalid password blocks creation and names the field to correct.
-- Sign in: registered traveller with correct email/password is taken to their trips dashboard; incorrect credentials keep them signed out with a generic invalid-credentials message.
+- Sign up with email and password: creates and signs in a new account when email/password meet validation rules; existing email, bad email format, or weak password blocks creation and names the field to fix.
+- Sign in: correct email+password reaches the trips dashboard; incorrect credentials keep the user signed out with a generic invalid-credentials message (no hint which field was wrong).
 - Sign out: ends the session so private pages require signing in again.
-- Delete account and data: from account settings, confirming deletion permanently removes account, trips, items and uploaded documents and ends active sessions; former credentials no longer sign in.
+- Delete account and data: from account settings, confirmed deletion permanently removes account, trips, items and uploaded documents and ends active sessions; former credentials no longer sign in afterward.
 
-### REQ-FEAT-DASHBOARD · approved · source: requirements:Trips dashboard
+### REQ-FEAT-DASHBOARD · approved · source: requirements:functional:trips-dashboard
 
-Create, view, edit and delete trips from a personal dashboard.
+A personal dashboard to create, view, edit and delete trips, each with a destination and date range.
 
-- Create a trip: requires destination, start date, end date (end ≥ start); missing destination or invalid date order blocks saving and names the field; new trips are added alongside existing ones.
-- View dashboard: shows only the signed-in traveller's own trips with destination and dates; never other users' trips; empty state invites creating first trip when none exist.
-- Edit a trip: owner changes destination/dates and saves valid values, updating dashboard and trip view; if new dates no longer cover a day with items, traveller is warned before saving.
+- Create a trip: requires destination and start/end dates where end is on/after start; missing destination or bad date order blocks saving and names the field; new trips appear alongside existing ones.
+- View dashboard: shows only the signed-in user's own trips with destination and dates; never other users' trips; empty state invites creating the first trip when none exist.
+- Edit a trip: owner can change destination/dates; if new dates no longer cover a day with items, the owner is warned before saving.
 - Delete a trip: owner confirms explicitly; deletion removes the trip and all its items, location pins and attached documents from the dashboard.
 
-### REQ-FEAT-TIMELINE · approved · source: requirements:Trip timeline & items
+### REQ-FEAT-TIMELINE · approved · source: requirements:functional:trip-timeline-items
 
-Day-by-day timeline holding flights, accommodation, activities, transport and notes.
+A day-by-day timeline per trip holding typed items (flight, accommodation, activity, transport, note) that can be added, edited and deleted.
 
-- View day-by-day timeline: opening a trip shows one day entry per date in the trip's range, in chronological order, with items in time order under their assigned day.
-- Add an item to a day: traveller chooses item type (flight, accommodation, activity, transport, note) and provides details; missing required detail blocks saving and names the field; timed items are placed in time order among the day's items.
-- Edit an item: owner changes details, type or day and saves valid values; moving an item to a different day (within trip range) moves it there and removes it from the old day.
-- Delete an item: owner confirms explicitly; deletion removes the item plus its location pin and attached documents from the timeline.
+- View day-by-day timeline: one day entry per date in the trip's range, in chronological order, with items under their day in time order.
+- Add an item: choose type and provide details; missing required detail blocks saving and names the field; timed items are ordered relative to the day's other items.
+- Edit an item: owner changes details, type or day; moving an item to a different day (within trip range) shows it under the new day and removes it from the old.
+- Delete an item: owner confirms explicitly; deletion removes the item plus its location pin and attached documents.
 
-### REQ-FEAT-MAPS · approved · source: requirements:Maps & locations
+### REQ-FEAT-MAPS · approved · source: requirements:functional:maps-locations
 
-Optional location pins on items, viewable together on a trip map.
+Items can optionally carry a location pin, viewable individually and together on a trip map.
 
-- Add a location pin to an item: owner searches/selects a place, saving it as the item's location; shows a pin on the item and on the trip map. Location is optional — an item without one remains valid and shows no pin.
-- View trip locations on a map: owner opens a trip's map view to see all pinned item locations together; when no items have pins, shows an empty map or a message that none are pinned yet.
+- Add a location pin: owner searches for/selects a place to save as an item's location, shown as a pin on the item and the trip map; location is optional and an item without one stays valid with no pin.
+- View trip locations on a map: owner opens the trip's map view to see all pinned locations together; shows an empty map or no-locations message when nothing is pinned.
 
-### REQ-FEAT-DOCS · approved · source: requirements:Documents
+### REQ-FEAT-DOCS · approved · source: requirements:functional:documents
 
-Per-item private document attachments (tickets, PDFs) with view/download/remove.
+Owners can upload, view/download, and remove documents (tickets, PDFs) attached to items.
 
-- Attach a document to an item: owner uploads a document of an allowed file type and size; it is stored privately and listed on the item.
-- View and download documents: owner opens or downloads an attached document and receives the same file uploaded.
-- Remove an attached document: owner confirms removal, which deletes it from storage and from the item's list.
+- Attach a document: upload of an allowed file type/size is stored privately and listed on the item.
+- View and download documents: owner opens/downloads an attached document and receives the same file uploaded.
+- Remove a document: owner confirms removal, which deletes it from storage and from the item's list.
 
-### REQ-FEAT-SHARING · approved · source: requirements:Sharing
+### REQ-FEAT-SHARING · approved · source: requirements:functional:sharing
 
-View-only link sharing of a trip for companions, revocable by the owner.
+Trip owners can generate and revoke a view-only share link; companions with a valid link see a read-only trip.
 
-- Share a trip via a view-only link: owner enables sharing to generate a view-only link to copy and send; owner can revoke sharing so the link stops working and no longer shows the trip.
-- Open a shared trip read-only: a companion with a valid, active link can view the day-by-day timeline, pinned locations and attached documents, with no add/edit/delete options; a revoked or invalid link shows a not-available message and no trip content.
+- Share via view-only link: owner enables sharing to generate a copyable link, and can revoke sharing so the link stops working and no longer shows the trip.
+- Open a shared trip read-only: a companion with a valid, active link views the day-by-day timeline, pinned locations and attached documents with no add/edit/delete options; a revoked or invalid link shows a not-available message with no trip content.
 
 ### NFR-001 · approved · source: requirements:NFR-001
 
-Security: passwords stored only as hashes.
+[security] Passwords are stored only as hashes, never in plain text.
 
-Account passwords are stored only as a hash and never kept in plain text, so a user's password cannot be read back from the system.
+A user's password cannot be read back from the system; only a hash is retained.
 
 ### NFR-002 · approved · source: requirements:NFR-002
 
-Security: sessions expire and end on sign-out or account deletion.
+[security] Sessions expire and end on sign-out or account deletion.
 
-A signed-in session ends when the traveller signs out, after it passes its expiry period, and when the account is deleted; afterward, reaching any private page or the API requires signing in again.
+A signed-in session ends on sign-out, after expiry, and on account deletion; after that, private pages or the API require signing in again.
 
 ### NFR-003 · approved · source: requirements:NFR-003
 
-Security: sign-in errors reveal nothing about which field was wrong.
+[security] Sign-in failures reveal nothing about which field was wrong.
 
-When sign-in fails, the traveller sees a generic message that the credentials are invalid, without revealing whether the email or the password was wrong.
+A generic invalid-credentials message is shown on sign-in failure, without revealing whether the email or the password was incorrect.
 
 ### NFR-004 · approved · source: requirements:NFR-004
 
-Privacy: trips are private to their owner.
+[privacy] Trips are private to their owner.
 
-Each traveller can see and change only their own trips and items; another signed-in user attempting to view or edit them through the app or the API is denied access because they are not the owner and the trip is not shared with them.
+Each traveler sees and changes only their own trips and items; another signed-in user attempting to view or edit them via app or API is denied because they are not the owner and the trip is not shared with them.
 
 ### NFR-005 · approved · source: requirements:NFR-005
 
-Privacy: account deletion removes all personal data.
+[privacy] Account deletion permanently removes all personal data.
 
-When a traveller confirms account deletion, their account, trips, items, location pins and uploaded documents are permanently removed, any active sessions end, and former credentials no longer allow sign-in.
+Confirmed deletion permanently removes account, trips, items, location pins and uploaded documents, ends active sessions, and former credentials no longer allow sign-in.
 
 ### NFR-006 · approved · source: requirements:NFR-006
 
-Security: documents accessible only to owner or an active share.
+[security] Documents are accessible only to the owner or an active share.
 
-Uploaded documents are stored privately per user; someone who is not the owner and does not have the trip shared with them is denied access when attempting to open a document directly.
+Uploaded documents are stored privately per user; a non-owner without an active share on the trip is denied access when attempting to open a document directly.
 
 ### NFR-007 · approved · source: requirements:NFR-007
 
-Security: revoked or invalid share links show nothing.
+[security] Revoked or invalid share links show nothing.
 
-A view-only link stops working once sharing is revoked, the trip is deleted, or the owner's account is deleted; opening such a link tells the viewer the trip is not available and shows no trip content.
+A view-only link stops working once sharing is revoked, the trip is deleted, or the owner's account is deleted; opening it tells the viewer the trip is not available and shows no trip content.
 
 ### NFR-008 · approved · source: requirements:NFR-008
 
-Security: upload size and type limits enforced.
+[security] Upload size and type limits are enforced on documents.
 
-Document uploads are accepted only when the file is an allowed type and within the allowed size; files exceeding the size limit or of a disallowed type are rejected and the traveller is shown the reason.
+Document uploads are accepted only when the file is an allowed type and within the allowed size; oversized or disallowed-type files are rejected with the reason shown.
 
 ### NFR-009 · approved · source: requirements:NFR-009
 
-Usability: responsive on mobile and desktop browsers.
+[usability] The app is responsive on mobile and desktop browsers.
 
-The app's dashboard, trip timeline, map and document views adapt to both small mobile screens and larger desktop screens, and all core actions remain usable on each.
+Dashboard, trip timeline, map and document views adapt to both small mobile screens and larger desktop screens, with all core actions remaining usable on each.
 
 ### NFR-010 · approved · source: requirements:NFR-010
 
-Availability: map outage degrades gracefully.
+[availability] Map outages degrade gracefully without losing item data.
 
-If the maps provider cannot be reached or no API key is configured, opening a trip with pins still shows each item's saved location details and tells the traveller the map is temporarily unavailable, without losing any item data.
+If the maps provider cannot be reached or no API key is configured, opening a trip with pins still shows each item's saved location details and tells the traveler the map is temporarily unavailable, without losing any item data.
 <!-- sdlc:auto:end narrative -->
 
 <!-- sdlc:auto:start summary -->

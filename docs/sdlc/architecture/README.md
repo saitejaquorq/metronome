@@ -5,163 +5,178 @@
 <!-- sdlc:auto:start narrative -->
 ## Overview
 
-### ARCH-COMP-WEB · approved · source: architecture:web
+### ARCH-COMP-FRONTEND · approved · source: architecture:components:frontend
 
-React 19 single-page app is the sole user-facing client, covering auth, dashboard, trip timeline, item editor, map view, document upload/preview and the read-only shared view.
+React 19 single-page app serving sign-in, dashboard, timeline, map, document upload/preview and read-only shared views; deployed as a static build.
 
-Responsive web UI built with React 19. Stores the server-issued session token client-side and sends it as an Authorization: Bearer header on every API call. Screens: auth screens, dashboard, trip timeline, item editor, map view, document upload/preview, read-only shared view.
+Responsive SPA stores the opaque session token and sends it as Authorization: Bearer on every API call. Built with Vite, reads API base URL from VITE_API_BASE_URL. Deployment node: static build served from its own origin via S3 + CloudFront.
 
-### ARCH-COMP-API · approved · source: architecture:api
+**Related:** REQ-FEAT-DASHBOARD, REQ-FEAT-TIMELINE, REQ-FEAT-MAPS, REQ-FEAT-DOCS, REQ-FEAT-SHARING
 
-FastAPI 0.115 backend is the single JSON API for accounts, sessions, trips, timeline items, documents and share links.
+### ARCH-COMP-BACKEND · approved · source: architecture:components:backend
 
-Responsibilities: validates input, enforces per-owner authorization, hashes passwords, issues/revokes opaque session tokens, brokers S3 upload/download via pre-signed URLs, and sends transactional email (verification, password reset) via SendGrid.
+FastAPI 0.115 JSON API for accounts, sessions, trips, items, location pins, document upload/download via S3 presigned access, and share links; enforces ownership and share-link access.
 
-### ARCH-COMP-DB · approved · source: architecture:db
+Deployment node: Uvicorn under a container host (ECS/App Runner), Python 3.12.
 
-PostgreSQL 16 is the durable relational store of record for all application data.
+**Related:** REQ-FEAT-ACCOUNTS, REQ-FEAT-DASHBOARD, REQ-FEAT-TIMELINE, REQ-FEAT-DOCS, REQ-FEAT-SHARING, NFR-004, NFR-006
 
-Stores users, sessions, trips, items, documents metadata and share links. Enforces ownership and date relationships and cascades deletes on account/trip/item removal.
+### ARCH-COMP-DATABASE · approved · source: architecture:components:database
 
-### ARCH-COMP-STORAGE · approved · source: architecture:storage
+PostgreSQL 16 stores users, sessions, trips, items, document metadata and share links, enforcing ownership and date relationships.
 
-Amazon S3 holds uploaded tickets, confirmations and PDFs privately, outside the database.
+Deployment node: Amazon RDS for PostgreSQL 16.
 
-Per-user document storage accessed only through the API via time-limited pre-signed URLs, so files never pass through or live in PostgreSQL. Document metadata (filename, s3_key, content_type, size_bytes) is kept in the documents table; the file bytes live only in S3.
+**Related:** NFR-004, NFR-005
 
-**Related:** ARCH-COMP-API, ARCH-COMP-DB
+### ARCH-COMP-STORAGE · approved · source: architecture:components:object_storage
 
-### ARCH-COMP-MAPS · approved · source: architecture:maps
+Amazon S3 stores uploaded ticket/confirmation/PDF files privately per user, accessed via time-limited presigned URLs.
 
-Google Maps Platform provides place search/geocoding and map rendering for item location pins.
+Deployment node: private S3 bucket, presigned access only.
 
-Called directly from the browser with a configured API key for place search, geocoding and map rendering of item pins (latitude/longitude on items).
+**Related:** REQ-FEAT-DOCS, NFR-006, NFR-008
 
-### ARCH-COMP-EMAIL · approved · source: architecture:email
+### ARCH-COMP-MAPS · approved · source: architecture:components:maps
 
-SendGrid delivers transactional account verification and password-reset email.
+Google Maps Platform displays maps, geocodes/searches places and renders trip location pins in the browser.
 
-Used for reliable delivery of verification and password-reset messages triggered by the API.
+Deployment node: external SaaS (browser JS + geocoding).
 
-### ARCH-CP-AUTH · approved · source: architecture:critical-path:Sign up and sign in
+**Related:** REQ-FEAT-MAPS, NFR-010
 
-Defines the sign-up and sign-in flow, including validation, password hashing, duplicate-email rejection, and opaque session token issuance.
+### ARCH-COMP-EMAIL · approved · source: architecture:components:email
 
-New visitor registers: email is validated, password is hashed, duplicate email is rejected. Registered user signs in and receives an opaque session token in the response body; the SPA stores this token and replays it as a Bearer token on subsequent requests. Backed by POST /auth/signup and POST /auth/login.
+SendGrid delivers account verification and password-reset emails.
 
-**Related:** ARCH-COMP-API, ARCH-COMP-DB
+Deployment node: external SaaS transactional email.
 
-### ARCH-CP-ADD-ITEM · approved · source: architecture:critical-path:Add item to a trip day
+**Related:** REQ-FEAT-ACCOUNTS
 
-Defines how an owner adds a typed item to a trip day, with per-type validation and time ordering.
+### ARCH-PATH-AUTH · approved · source: architecture:critical_paths:sign-up-sign-in
 
-Owner adds a typed item (flight, accommodation, activity, transport, note) to a day within the trip's date range. Required fields per type are validated and the item is placed in the day's timeline in time order. Backed by POST /trips/{trip_id}/items.
+Sign up/sign in flow: email validated, password stored only as a hash, opaque session token issued and stored by the SPA as a Bearer token.
 
-**Related:** ARCH-COMP-API, ARCH-COMP-DB
+Visitor creates an account (email validated, password hashed) and is issued an opaque session token. Sign-in validates credentials with a generic error on failure and returns a token the SPA stores and sends as Bearer. Authentication uses server-side sessions with an opaque bearer token because the SPA and API are served from separate origins.
 
-### ARCH-CP-DOCUMENT · approved · source: architecture:critical-path:Attach and download a document
+**Related:** REQ-FEAT-ACCOUNTS, NFR-001, NFR-003
 
-Defines the document attach/download flow enforcing type/size limits and owner-or-shared-viewer access.
+### ARCH-PATH-TIMELINE · approved · source: architecture:critical_paths:build-timeline
 
-Owner uploads a document; type and size are enforced; the file is stored privately in S3 with metadata in PostgreSQL. Download is served through a short-lived pre-signed URL; non-owners without an active share are denied. Backed by POST /items/{item_id}/documents and GET /documents/{document_id}/download.
+Opening a trip returns one day entry per date in range with items ordered by time; adding a typed item validates per type and places it in time order.
 
-**Related:** ARCH-COMP-STORAGE, ARCH-COMP-API, ARCH-COMP-DB
+Owner opens a trip, the API returns one day entry per date in range with items ordered by time; owner adds a typed item validated per type and placed in time order.
 
-### ARCH-CP-SHARE · approved · source: architecture:critical-path:Open a shared read-only trip
+**Related:** REQ-FEAT-TIMELINE
 
-Defines how a companion opens a view-only shared trip link and how revoked/invalid tokens are handled.
+### ARCH-PATH-DOCUMENTS · approved · source: architecture:critical_paths:attach-retrieve-document
 
-A companion opens a view-only link; the API resolves the token to an active share and returns the trip timeline, pins and document references in read-only form, or a not-available response when the share is revoked or invalid. Backed by GET /share/{token}.
+Document upload enforces type/size and stores under a private S3 key; retrieval checks owner or active share and returns a short-lived presigned URL.
 
-**Related:** ARCH-COMP-API, ARCH-COMP-DB
+Owner uploads a document (type/size enforced) stored in S3 under a private key; retrieval checks owner or active share and returns a short-lived presigned URL.
 
-### ARCH-CP-DELETE · approved · source: architecture:critical-path:Delete account and data
+**Related:** REQ-FEAT-DOCS, NFR-006, NFR-008
 
-Defines full-account deletion: cascading removal of all owned data, S3 objects, and session revocation.
+### ARCH-PATH-SHARING · approved · source: architecture:critical_paths:share-open-readonly
 
-Signed-in user confirms deletion. The API cascades removal of trips, items, pins, share links and document metadata, deletes the corresponding S3 objects, and ends all active sessions so former credentials and prior share links no longer work. Backed by DELETE /account.
+Sharing mints an opaque link token for read-only viewing of timeline, pins and documents; revoking or deleting the trip invalidates it.
 
-**Related:** ARCH-COMP-API, ARCH-COMP-DB, ARCH-COMP-STORAGE
+Owner enables sharing to mint an opaque link token; a visitor opens it and sees timeline, pins and documents read-only; revoking or deleting the trip invalidates the link.
+
+**Related:** REQ-FEAT-SHARING, NFR-007
 
 ### ARCH-DATA-MODEL · approved · source: architecture:entities
 
-Six-table relational schema models users, sessions, trips, items, documents and share links with ownership and cascade relationships.
+Relational schema: users, sessions, trips, items, documents, share_links.
 
-users(id, email, password_hash, email_verified, created_at); sessions(id, user_id, token_hash, expires_at, created_at); trips(id, user_id, destination, start_date, end_date, created_at); items(id, trip_id, type, title, day_date, start_time, details, place_name, place_address, latitude, longitude, created_at); documents(id, item_id, filename, s3_key, content_type, size_bytes, created_at); share_links(id, trip_id, token, active, created_at). PostgreSQL 16 enforces ownership and date relationships and cascades deletes on account/trip/item removal.
+- users: id, email, password_hash, email_verified, created_at
+- sessions: id, user_id, token_hash, expires_at, revoked_at, created_at
+- trips: id, user_id, destination, start_date, end_date, created_at
+- items: id, trip_id, type, title, item_date, item_time, details, location_name, latitude, longitude, created_at
+- documents: id, item_id, user_id, filename, s3_key, content_type, size_bytes, created_at
+- share_links: id, trip_id, token_hash, active, created_at, revoked_at
 
-### ARCH-API-AUTH · approved · source: architecture:endpoints:auth/account
+**Related:** REQ-FEAT-ACCOUNTS, REQ-FEAT-DASHBOARD, REQ-FEAT-TIMELINE, REQ-FEAT-DOCS, REQ-FEAT-SHARING
 
-Endpoints for account lifecycle, authentication and session validation.
+### ARCH-API-AUTH · approved · source: architecture:endpoints:auth-account
 
-POST /auth/signup - create account, reject duplicate/invalid email or password with field-level errors, return opaque session token. POST /auth/login - sign in, generic error on invalid credentials, return opaque session token. POST /auth/logout - revoke current session token. GET /me - return signed-in user's profile for session validation. DELETE /account - permanently delete account, all owned data and documents, revoke all sessions.
+Endpoints for signup, login, logout, session check and account deletion.
 
-**Related:** ARCH-CP-AUTH, ARCH-CP-DELETE
+- POST /auth/signup -- create account and start session; validates email format/uniqueness and password rules; stores only a password hash.
+- POST /auth/login -- authenticate and issue an opaque session token in the body.
+- POST /auth/logout -- revoke the current session token server-side.
+- GET /auth/me -- return the signed-in user; refuses expired or revoked tokens.
+- DELETE /account -- permanently delete account with trips, items, documents and share links, and end all sessions.
+
+**Related:** REQ-FEAT-ACCOUNTS
 
 ### ARCH-API-TRIPS · approved · source: architecture:endpoints:trips
 
-Endpoints for listing, creating, viewing, editing and deleting trips.
+Endpoints to create, list, get, edit and delete trips and fetch their timeline.
 
-GET /trips - list signed-in user's trips with destination/dates; empty list for new users. POST /trips - create trip, requires destination and end_date on or after start_date else field errors. GET /trips/{trip_id} - get one owned trip with day-by-day timeline, items and pins. PATCH /trips/{trip_id} - edit destination/dates; warns when new dates exclude days that still have items, client confirms before save. DELETE /trips/{trip_id} - delete an owned trip and all its items, pins and documents after explicit confirmation.
+- POST /trips -- create a trip; end_date must be on/after start_date and destination is required.
+- GET /trips -- list the signed-in user's trips for the dashboard.
+- GET /trips/{trip_id} -- get one owned trip.
+- GET /trips/{trip_id}/timeline -- one day entry per date in range with items in time order.
+- PATCH /trips/{trip_id} -- edit destination/dates; warns (via warn flag) when new dates exclude days that have items.
+- DELETE /trips/{trip_id} -- delete a trip with its items, pins and documents after explicit confirmation.
 
-**Related:** ARCH-CP-ADD-ITEM
+**Related:** REQ-FEAT-DASHBOARD
 
 ### ARCH-API-ITEMS · approved · source: architecture:endpoints:items
 
-Endpoints for adding, editing and deleting timeline items within a trip.
+Endpoints to add, edit and delete typed timeline items.
 
-POST /trips/{trip_id}/items - add a typed item to a day within the trip range; validates required fields per type, orders by time. PATCH /items/{item_id} - edit an item's details, type or day; new day must be within trip range, moving it reassigns the day. DELETE /items/{item_id} - delete an owned item with its pin and documents after explicit confirmation.
+- POST /trips/{trip_id}/items -- add a typed item (flight, accommodation, activity, transport, note) with per-type required fields.
+- PATCH /items/{item_id} -- edit an item's details, type or day within the trip range.
+- DELETE /items/{item_id} -- delete an item with its location pin and documents after confirmation.
 
-**Related:** ARCH-CP-ADD-ITEM
+**Related:** REQ-FEAT-TIMELINE
 
-### ARCH-API-DOCUMENTS · approved · source: architecture:endpoints:documents
+### ARCH-API-DOCS · approved · source: architecture:endpoints:documents
 
-Endpoints for uploading, downloading and removing item documents.
+Endpoints to upload, list, download and delete item documents.
 
-POST /items/{item_id}/documents - upload a document to an owned item; enforces allowed type and size limit, rejects disallowed type/oversize with a reason; stored privately in S3. GET /documents/{document_id}/download - returns a short-lived pre-signed URL to the file for the owner or an active shared viewer, denied otherwise. DELETE /documents/{document_id} - removes a document from the item and deletes it from storage after confirmation.
+- POST /items/{item_id}/documents -- upload a document (multipart); rejects disallowed types or oversized files.
+- GET /items/{item_id}/documents -- list documents on an owned item.
+- GET /documents/{document_id}/download -- return a short-lived presigned URL if requester is owner or holds an active share token.
+- DELETE /documents/{document_id} -- remove a document from the item and delete it from S3.
 
-**Related:** ARCH-CP-DOCUMENT
+**Related:** REQ-FEAT-DOCS, NFR-006, NFR-008
 
-### ARCH-API-SHARE · approved · source: architecture:endpoints:share
+### ARCH-API-SHARE · approved · source: architecture:endpoints:sharing
 
-Endpoints for enabling, revoking and viewing a trip's read-only share link.
+Endpoints to enable/revoke sharing and view a shared trip publicly read-only.
 
-POST /trips/{trip_id}/share - enable sharing and generate (or return) a view-only link token for the trip. DELETE /trips/{trip_id}/share - revoke sharing so the link stops working. GET /share/{token} - public read-only view of a shared trip's timeline, pins and document list; returns not-available for revoked/invalid tokens.
+- POST /trips/{trip_id}/share -- enable sharing and return the view-only link token.
+- DELETE /trips/{trip_id}/share -- revoke sharing so the link stops working.
+- GET /shared/{token} -- public read-only view of a trip's timeline, pins and documents for a valid active link; 404 when revoked or invalid.
 
-**Related:** ARCH-CP-SHARE
+**Related:** REQ-FEAT-SHARING, NFR-007
 
-### ARCH-DEPLOYMENT · approved · source: architecture:deployment-nodes
+### ARCH-TECH-FRONTEND · approved · source: architecture:technology_decisions:frontend
 
-Six-node AWS-centric deployment topology with the SPA and API on separate origins.
+React 19 chosen over Vue/Svelte for the stateful single-page timeline/drag/map/document-preview experience.
 
-spa-host: React 19 static SPA on static hosting (AWS Amplify Hosting / S3 + CloudFront), its own origin. api-service: FastAPI 0.115 under Uvicorn on AWS App Runner (container), its own origin. postgres: PostgreSQL 16 on Amazon RDS. document-bucket: Amazon S3 private bucket. sendgrid: SaaS transactional email. google-maps: SaaS maps/geocoding API called directly from the browser. Because the SPA and API run on separate origins, sessions use server-side opaque Bearer tokens rather than same-origin cookies.
+Built with Vite and responsive CSS; reads API base URL from VITE_API_BASE_URL.
 
-**Related:** ARCH-COMP-WEB, ARCH-COMP-API, ARCH-COMP-DB, ARCH-COMP-STORAGE, ARCH-COMP-MAPS, ARCH-COMP-EMAIL
+### ARCH-TECH-BACKEND · approved · source: architecture:technology_decisions:backend
 
-### ARCH-TECH-FRONTEND · approved · source: architecture:technology-decision:Frontend
+FastAPI 0.115 chosen over Django REST Framework/Flask for well-bounded JSON over accounts, trips, items, documents and share links.
 
-React 19 chosen for the SPA over Vue and Svelte to support a stateful timeline/editor/map/upload experience and meet the mobile-browser requirement.
+Pydantic validation guards trip/item payloads; auto-generated docs speed React wiring.
 
-Rationale: the timeline, item editor, map view and document preview form a stateful single-page experience; React 19's component model and mature map/upload ecosystem fit directly, and its responsive libraries cover the mobile-browser requirement (NFR-009). Alternatives considered: Vue, Svelte. Served as a static SPA on its own origin, reading the API base URL from VITE_API_BASE_URL.
+### ARCH-TECH-DATABASE · approved · source: architecture:technology_decisions:database
 
-**Related:** US-001, US-002
+PostgreSQL 16 chosen over MySQL/SQLite for relational ownership/date modeling with cascading deletes.
 
-### ARCH-TECH-BACKEND · approved · source: architecture:technology-decision:Backend
+jsonb holds per-type item details without extra tooling; cascading deletes support account/data removal.
 
-FastAPI 0.115 chosen for the API over Django REST Framework and Flask for its request validation and auto-generated docs.
+### ARCH-TECH-CLOUD · approved · source: architecture:technology_decisions:cloud
 
-Rationale: the workload is well-scoped JSON endpoints for accounts, trips, items, documents and share links; FastAPI 0.115 gives request validation that protects trip/item data and auto-generated docs that speed React wiring, and enforces owner-only access and opaque session tokens centrally. Alternatives considered: Django REST Framework, Flask.
+AWS chosen over Google Cloud/Azure for one-provider S3 + managed RDS PostgreSQL + container hosting at a low starting tier.
 
-### ARCH-TECH-DATABASE · approved · source: architecture:technology-decision:Database
-
-PostgreSQL 16 chosen over MySQL and SQLite for its relational modeling, cascading deletes and jsonb support.
-
-Rationale: data is naturally relational (users own trips, trips contain dated items, items carry pins and document references, share links grant read-only access); PostgreSQL 16 models ownership and date relationships, cascades deletes for account/trip removal, and holds optional per-item structured details in jsonb without extra tooling. Alternatives considered: MySQL, SQLite.
-
-### ARCH-TECH-CLOUD · approved · source: architecture:technology-decision:Cloud
-
-AWS chosen over Google Cloud and Azure as a single provider for S3 storage, managed PostgreSQL and app hosting.
-
-Rationale: one provider supplies S3 document storage, managed PostgreSQL (RDS) and app hosting (App Runner) with a low-cost starting tier, matching a free-at-launch global consumer product that can grow region by region. Alternatives considered: Google Cloud, Azure.
+Matches the free-at-launch, grow-by-region goal.
 <!-- sdlc:auto:end narrative -->
 
 <!-- sdlc:auto:start building-blocks -->
@@ -169,26 +184,26 @@ Rationale: one provider supplies S3 document storage, managed PostgreSQL (RDS) a
 
 | ID | Name | Technology | Responsibility | Depends on |
 |---|---|---|---|---|
-| web | React SPA | React 19 | Responsive web UI: auth screens, dashboard, trip timeline, item editor, map view, document upload/preview, and read-only shared view. Stores the session token and sends it as Authorization: Bearer on every API call. | api, maps |
-| api | FastAPI Backend | FastAPI 0.115 | JSON API for accounts, sessions, trips, timeline items, documents and share links. Validates input, enforces per-owner authorization, hashes passwords, issues/revokes opaque session tokens, brokers S3 upload/download and sends transactional email. | db, storage, email |
-| db | PostgreSQL Database | PostgreSQL 16 | Durable relational store for users, sessions, trips, items, documents metadata and share links, enforcing ownership and date relationships and cascading deletes on account/trip/item removal. | — |
-| storage | Document Object Storage | Amazon S3 (AWS) | Private per-user storage of uploaded tickets/confirmations/PDFs, accessed through the API via time-limited pre-signed URLs so files stay out of the database. | — |
-| maps | Maps Provider | Google Maps Platform | Place search/geocoding and map rendering for item location pins; called from the browser with the configured API key. | — |
-| email | Transactional Email | SendGrid | Delivers account verification and password-reset messages reliably. | — |
+| frontend | Web SPA | React 19 | Responsive single-page app for sign-in, trips dashboard, day-by-day timeline, item editing, map view, document upload/preview and read-only shared views. Stores the opaque session token and sends it as Authorization: Bearer on every API call. | backend, maps |
+| backend | Itinerary API | FastAPI 0.115 | JSON API for accounts, sessions, trips, timeline items, location pins, document upload/download via S3 presigned access, and view-only share links. Enforces per-user ownership and share-link access. | database, object_storage, email |
+| database | Relational Database | PostgreSQL 16 | Stores users, sessions, trips, items, documents metadata and share links, enforcing ownership and date relationships. | — |
+| object_storage | Document Storage | Amazon S3 | Stores uploaded ticket/confirmation/PDF files privately per user, accessed via time-limited presigned URLs. | — |
+| maps | Maps Provider | Google Maps Platform | Displays maps, geocodes/searches places and renders trip location pins in the browser. | — |
+| email | Transactional Email | SendGrid | Delivers account verification and password-reset emails. | — |
 
 ```mermaid
 graph TD
-  c_web["React SPA"]
-  c_api["FastAPI Backend"]
-  c_db["PostgreSQL Database"]
-  c_storage["Document Object Storage"]
+  c_frontend["Web SPA"]
+  c_backend["Itinerary API"]
+  c_database["Relational Database"]
+  c_object_storage["Document Storage"]
   c_maps["Maps Provider"]
   c_email["Transactional Email"]
-  c_web --> c_api
-  c_web --> c_maps
-  c_api --> c_db
-  c_api --> c_storage
-  c_api --> c_email
+  c_frontend --> c_backend
+  c_frontend --> c_maps
+  c_backend --> c_database
+  c_backend --> c_object_storage
+  c_backend --> c_email
 ```
 <!-- sdlc:auto:end building-blocks -->
 
@@ -197,116 +212,98 @@ graph TD
 
 ### Sign up and sign in
 
-New visitor registers (email validated, password hashed, duplicate email rejected) and is signed in; registered user signs in and receives an opaque session token returned in the response body, which the SPA stores and replays as a Bearer token.
+A visitor creates an account (email validated, password stored only as a hash) and is issued an opaque session token; sign-in validates credentials with a generic error and returns a token the SPA stores and sends as Bearer.
 
-- **Components:** web, api, db, email
-- **Modules:** auth_router, auth_service, password_hasher, session_store, email_sender
-- **Key functions:** sign_up(email, password), sign_in(email, password), hash_password(password), verify_password(password, hash), create_session(user_id), send_verification_email(user)
+- **Components:** frontend, backend, database, email
+- **Modules:** auth.router, auth.service, auth.security, sessions.repository
+- **Key functions:** signup(email, password), hash_password(password), login(email, password), issue_session(user_id), verify_bearer(token)
 
 ```mermaid
 sequenceDiagram
-  participant U as Browser (web)
+  participant U as SPA
   participant A as API
   participant D as PostgreSQL
-  U->>A: POST /auth/signup email, password
-  A->>D: find user by email
-  D-->>A: none
+  participant M as SendGrid
+  U->>A: POST /auth/signup email+password
+  A->>D: check email unique
   A->>A: hash password
-  A->>D: insert user, insert session
+  A->>D: insert user + session
+  A->>M: send verification email
   A-->>U: 201 token in body
-  U->>U: store token and send Authorization Bearer next
+  U->>A: GET /trips Authorization Bearer token
+  A->>D: validate session not expired
+  A-->>U: 200 trips
 ```
 
-### Add item to a trip day
+### Build the day-by-day timeline
 
-Owner adds a typed item to a day within the trip's date range; required fields per type are validated and the item is placed in the day's timeline in time order.
+Owner opens a trip, the API returns one day entry per date in range with items ordered by time; owner adds a typed item validated per type and placed in time order.
 
-- **Components:** web, api, db
-- **Modules:** item_router, ownership_guard, item_service
-- **Key functions:** require_owner(user, trip_id), create_item(trip_id, type, day_date, time, details), validate_item_fields(type, details), list_timeline(trip_id)
+- **Components:** frontend, backend, database
+- **Modules:** trips.router, items.router, items.service, items.repository
+- **Key functions:** get_timeline(trip_id, user_id), add_item(trip_id, type, payload), validate_item(type, payload), move_item(item_id, new_date)
 
 ```mermaid
 sequenceDiagram
-  participant U as Browser (web)
+  participant U as SPA
   participant A as API
   participant D as PostgreSQL
-  U->>A: POST /trips/id/items Bearer token
-  A->>A: resolve session, load trip
-  A->>A: check owner and day in range
+  U->>A: GET /trips/{id}/timeline Bearer token
+  A->>D: load trip verify owner
+  A->>D: load items ordered by date and time
+  A-->>U: 200 days with items
+  U->>A: POST /trips/{id}/items type+details
   A->>A: validate required fields for type
   A->>D: insert item
-  D-->>A: item row
-  A-->>U: 201 item ordered by day and time
+  A-->>U: 201 item
 ```
 
-### Attach and download a document
+### Attach and retrieve a document
 
-Owner uploads a document (type/size enforced) stored privately in S3 with metadata in PostgreSQL; download is served through a short-lived pre-signed URL, and non-owners without a share are denied.
+Owner uploads a document (type/size enforced) stored in S3 under a private key; retrieval checks owner or active share and returns a short-lived presigned URL.
 
-- **Components:** web, api, db, storage
-- **Modules:** document_router, ownership_guard, upload_validator, s3_client
-- **Key functions:** validate_upload(content_type, size), put_object(key, bytes), create_presigned_url(key), assert_can_access(user_or_share, item)
+- **Components:** frontend, backend, object_storage, database
+- **Modules:** documents.router, documents.service, storage.s3_client
+- **Key functions:** upload_document(item_id, file), enforce_type_and_size(file), presign_download(document_id, requester), delete_document(document_id)
 
 ```mermaid
 sequenceDiagram
-  participant U as Browser (web)
+  participant U as SPA
   participant A as API
   participant S as S3
   participant D as PostgreSQL
-  U->>A: POST /items/id/documents file
+  U->>A: POST /items/{id}/documents multipart file
   A->>A: validate type and size
   A->>S: put object private key
   A->>D: insert document metadata
-  A-->>U: 201 document listed
-  U->>A: GET /documents/id/download
-  A->>A: check owner or active share
-  A->>S: create presigned url
+  A-->>U: 201 document
+  U->>A: GET /documents/{id}/download Bearer or share token
+  A->>D: check owner or active share
+  A->>S: create presigned GET url
   A-->>U: 200 presigned url
 ```
 
-### Open a shared read-only trip
+### Share and open a read-only trip
 
-A companion opens a view-only link; the API resolves the token to an active share and returns the trip timeline, pins and document references in read-only form, or a not-available response when revoked/invalid.
+Owner enables sharing to mint an opaque link token; a visitor opens it and sees timeline, pins and documents read-only; revoking or deleting invalidates it.
 
-- **Components:** web, api, db, storage
-- **Modules:** share_router, share_service
-- **Key functions:** resolve_share(token), get_shared_trip(token), assert_share_active(share)
+- **Components:** frontend, backend, database, object_storage
+- **Modules:** share.router, share.service, share.repository
+- **Key functions:** create_share(trip_id), revoke_share(trip_id), resolve_share(token), get_public_trip(token)
 
 ```mermaid
 sequenceDiagram
-  participant V as Viewer (web)
+  participant V as Visitor SPA
   participant A as API
   participant D as PostgreSQL
-  V->>A: GET /share/token
-  A->>D: find active share by token
-  D-->>A: share or none
+  V->>A: GET /shared/{token}
+  A->>D: find active share link
   alt active
-    A->>D: load trip items and pins
+    A->>D: load trip timeline pins documents
     A-->>V: 200 read-only trip
   else revoked or invalid
-    A-->>V: 404 trip not available
+    A-->>V: 404 not available
   end
-```
-
-### Delete account and data
-
-Signed-in user confirms deletion; the API cascades removal of trips, items, pins, share links and document metadata, deletes S3 objects, and ends all active sessions so former credentials and prior links no longer work.
-
-- **Components:** web, api, db, storage
-- **Modules:** account_router, account_service, s3_client, session_store
-- **Key functions:** delete_account(user_id), collect_document_keys(user_id), delete_objects(keys), revoke_all_sessions(user_id)
-
-```mermaid
-sequenceDiagram
-  participant U as Browser (web)
-  participant A as API
-  participant D as PostgreSQL
-  participant S as S3
-  U->>A: DELETE /account confirm Bearer token
-  A->>D: collect document keys for user
-  A->>S: delete objects
-  A->>D: delete user cascade trips items pins shares sessions
-  A-->>U: 204 signed out everywhere
 ```
 <!-- sdlc:auto:end runtime -->
 
@@ -315,36 +312,34 @@ sequenceDiagram
 
 | Name | Service | Runtime | Scaling | Environment |
 |---|---|---|---|---|
-| spa-host | React 19 static SPA | Static hosting (AWS Amplify Hosting / S3 + CloudFront) on its own origin | CDN-served static assets | dev |
-| api-service | FastAPI 0.115 under Uvicorn | AWS App Runner (container) on its own origin | 1 instance in dev, horizontal later | dev |
-| postgres | PostgreSQL 16 | Amazon RDS for PostgreSQL 16 | Single instance (dev tier) | dev |
-| document-bucket | Amazon S3 | S3 private bucket | Managed | dev |
-| sendgrid | SendGrid | SaaS transactional email | Managed | dev |
-| google-maps | Google Maps Platform | SaaS maps/geocoding API called from the browser | Managed | dev |
+| SPA Host | React 19 static build served from its own origin (S3 + CloudFront static hosting) | Static assets | CDN edge cache | dev |
+| API Service | FastAPI 0.115 under Uvicorn on a container host (ECS/App Runner) | Python 3.12 | 1 instance in dev, horizontal later | dev |
+| Database | Amazon RDS for PostgreSQL 16 | PostgreSQL 16 | Single instance (dev tier) | dev |
+| Document Bucket | Amazon S3 (private bucket, presigned access) | S3 | Managed | dev |
+| Maps Provider | Google Maps Platform (browser JS + geocoding) | External SaaS | Managed | dev |
+| Email Provider | SendGrid transactional email | External SaaS | Managed | dev |
 
 | Source | Target | Protocol |
 |---|---|---|
-| spa-host | api-service | HTTPS (Authorization: Bearer) |
-| spa-host | google-maps | HTTPS |
-| api-service | postgres | TLS (PostgreSQL wire) |
-| api-service | document-bucket | HTTPS (AWS SDK / pre-signed URLs) |
-| api-service | sendgrid | HTTPS (SendGrid API) |
-| spa-host | document-bucket | HTTPS (pre-signed URL download) |
+| SPA Host | API Service | HTTPS (Authorization: Bearer) |
+| SPA Host | Maps Provider | HTTPS |
+| API Service | Database | PostgreSQL/TLS |
+| API Service | Document Bucket | HTTPS (SDK + presigned URLs) |
+| API Service | Email Provider | HTTPS |
 
 ```mermaid
 graph LR
-  n_spa_host["spa-host<br/>React 19 static SPA"]
-  n_api_service["api-service<br/>FastAPI 0.115 under Uvicorn"]
-  n_postgres["postgres<br/>PostgreSQL 16"]
-  n_document_bucket["document-bucket<br/>Amazon S3"]
-  n_sendgrid["sendgrid<br/>SendGrid"]
-  n_google_maps["google-maps<br/>Google Maps Platform"]
-  n_spa_host -->|"HTTPS (Authorization: Bearer)"| n_api_service
-  n_spa_host -->|"HTTPS"| n_google_maps
-  n_api_service -->|"TLS (PostgreSQL wire)"| n_postgres
-  n_api_service -->|"HTTPS (AWS SDK / pre-signed URLs)"| n_document_bucket
-  n_api_service -->|"HTTPS (SendGrid API)"| n_sendgrid
-  n_spa_host -->|"HTTPS (pre-signed URL download)"| n_document_bucket
+  n_SPA_Host["SPA Host<br/>React 19 static build served from its own origin (S3 + CloudFront static hosting)"]
+  n_API_Service["API Service<br/>FastAPI 0.115 under Uvicorn on a container host (ECS/App Runner)"]
+  n_Database["Database<br/>Amazon RDS for PostgreSQL 16"]
+  n_Document_Bucket["Document Bucket<br/>Amazon S3 (private bucket, presigned access)"]
+  n_Maps_Provider["Maps Provider<br/>Google Maps Platform (browser JS + geocoding)"]
+  n_Email_Provider["Email Provider<br/>SendGrid transactional email"]
+  n_SPA_Host -->|"HTTPS (Authorization: Bearer)"| n_API_Service
+  n_SPA_Host -->|"HTTPS"| n_Maps_Provider
+  n_API_Service -->|"PostgreSQL/TLS"| n_Database
+  n_API_Service -->|"HTTPS (SDK + presigned URLs)"| n_Document_Bucket
+  n_API_Service -->|"HTTPS"| n_Email_Provider
 ```
 <!-- sdlc:auto:end deployment-view -->
 

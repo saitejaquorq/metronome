@@ -7,23 +7,21 @@ info:
 paths:
   /account:
     delete:
-      summary: Permanently delete the account with all trips, items, pins, documents
-        and share links, and revoke all sessions.
-      description: Permanently delete the account with all trips, items, pins, documents
-        and share links, and revoke all sessions.
+      summary: Permanently delete the account with trips, items, documents and share
+        links, and end all sessions.
+      description: Permanently delete the account with trips, items, documents and
+        share links, and end all sessions.
       operationId: delete_account
       parameters: []
       responses:
         '200':
-          description: 204 No Content
+          description: '204'
       security:
       - bearerAuth: []
   /auth/login:
     post:
-      summary: Sign in with email and password; invalid credentials return a single
-        generic error. Returns an opaque session token in t
-      description: Sign in with email and password; invalid credentials return a single
-        generic error. Returns an opaque session token in the body.
+      summary: Authenticate and issue an opaque session token in the body.
+      description: Authenticate and issue an opaque session token in the body.
       operationId: post_auth_login
       parameters: []
       requestBody:
@@ -34,13 +32,11 @@ paths:
               description: '{email, password}'
       responses:
         '200':
-          description: '{token, user: {id, email}}'
+          description: 200 {token, user} or 401 generic invalid credentials
   /auth/logout:
     post:
-      summary: Revoke the current session token on the server so private pages require
-        signing in again.
-      description: Revoke the current session token on the server so private pages
-        require signing in again.
+      summary: Revoke the current session token server-side.
+      description: Revoke the current session token server-side.
       operationId: post_auth_logout
       parameters: []
       requestBody:
@@ -51,16 +47,26 @@ paths:
               description: none
       responses:
         '200':
-          description: 204 No Content
+          description: '204'
+      security:
+      - bearerAuth: []
+  /auth/me:
+    get:
+      summary: Return the signed-in user; refuses expired or revoked tokens.
+      description: Return the signed-in user; refuses expired or revoked tokens.
+      operationId: get_auth_me
+      parameters: []
+      responses:
+        '200':
+          description: 200 {user} or 401
       security:
       - bearerAuth: []
   /auth/signup:
     post:
-      summary: Create an account with email and password; rejects duplicate email
-        and invalid email/password with field-level errors. R
-      description: Create an account with email and password; rejects duplicate email
-        and invalid email/password with field-level errors. Returns an opaque session
-        token in the body.
+      summary: Create an account and start a session; validates email format/uniqueness
+        and password rules, stores only a password hash
+      description: Create an account and start a session; validates email format/uniqueness
+        and password rules, stores only a password hash.
       operationId: post_auth_signup
       parameters: []
       requestBody:
@@ -71,12 +77,12 @@ paths:
               description: '{email, password}'
       responses:
         '200':
-          description: '{token, user: {id, email}}'
+          description: 201 {token, user:{id,email}} or 409 email in use or 422 field
+            errors
   /documents/{document_id}:
     delete:
-      summary: Remove a document from the item and delete it from storage after confirmation.
-      description: Remove a document from the item and delete it from storage after
-        confirmation.
+      summary: Remove a document from the item and delete it from S3.
+      description: Remove a document from the item and delete it from S3.
       operationId: delete_documents_document_id
       parameters:
       - name: document_id
@@ -86,15 +92,15 @@ paths:
           type: string
       responses:
         '200':
-          description: 204 No Content
+          description: '204'
       security:
       - bearerAuth: []
   /documents/{document_id}/download:
     get:
-      summary: Return a short-lived pre-signed URL to the file for the owner or an
-        active shared viewer; denied otherwise.
-      description: Return a short-lived pre-signed URL to the file for the owner or
-        an active shared viewer; denied otherwise.
+      summary: Return a short-lived presigned URL if requester is the owner or holds
+        an active share token.
+      description: Return a short-lived presigned URL if requester is the owner or
+        holds an active share token.
       operationId: get_documents_document_id_download
       parameters:
       - name: document_id
@@ -104,15 +110,13 @@ paths:
           type: string
       responses:
         '200':
-          description: '{url}'
+          description: 200 {url} or 403
       security:
       - bearerAuth: []
   /items/{item_id}:
     patch:
-      summary: Edit an item's details, type or day (new day must be within trip range);
-        moving it reassigns the day.
-      description: Edit an item's details, type or day (new day must be within trip
-        range); moving it reassigns the day.
+      summary: Edit an item's details, type or day within the trip range.
+      description: Edit an item's details, type or day within the trip range.
       operationId: patch_items_item_id
       parameters:
       - name: item_id
@@ -125,16 +129,15 @@ paths:
           application/json:
             schema:
               type: object
-              description: '{type?, title?, day_date?, start_time?, details?, place?}'
+              description: '{type?, title?, item_date?, item_time?, details?, location?}'
       responses:
         '200':
-          description: '{id, type, title, day_date, start_time, details, place_name}'
+          description: 200 {item} or 422
       security:
       - bearerAuth: []
     delete:
-      summary: Delete an owned item with its pin and documents after explicit confirmation.
-      description: Delete an owned item with its pin and documents after explicit
-        confirmation.
+      summary: Delete an item with its location pin and documents after confirmation.
+      description: Delete an item with its location pin and documents after confirmation.
       operationId: delete_items_item_id
       parameters:
       - name: item_id
@@ -144,16 +147,30 @@ paths:
           type: string
       responses:
         '200':
-          description: 204 No Content
+          description: '204'
       security:
       - bearerAuth: []
   /items/{item_id}/documents:
+    get:
+      summary: List documents on an owned item.
+      description: List documents on an owned item.
+      operationId: get_items_item_id_documents
+      parameters:
+      - name: item_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 200 [{document}]
+      security:
+      - bearerAuth: []
     post:
-      summary: Upload a document (allowed type and within size limit) to an owned
-        item; rejects disallowed type/oversize with a reason.
-      description: Upload a document (allowed type and within size limit) to an owned
-        item; rejects disallowed type/oversize with a reason. Stored privately in
-        S3.
+      summary: Upload a document (multipart); rejects disallowed types or oversized
+        files.
+      description: Upload a document (multipart); rejects disallowed types or oversized
+        files.
       operationId: post_items_item_id_documents
       parameters:
       - name: item_id
@@ -166,30 +183,19 @@ paths:
           application/json:
             schema:
               type: object
-              description: multipart/form-data file
+              description: multipart file
       responses:
         '200':
-          description: '{id, filename, content_type, size_bytes}'
+          description: 201 {document} or 413/415
       security:
       - bearerAuth: []
-  /me:
+  /shared/{token}:
     get:
-      summary: Return the signed-in user's profile for session validation.
-      description: Return the signed-in user's profile for session validation.
-      operationId: get_me
-      parameters: []
-      responses:
-        '200':
-          description: '{id, email}'
-      security:
-      - bearerAuth: []
-  /share/{token}:
-    get:
-      summary: Public read-only view of a shared trip timeline, pins and document
-        list; returns not-available for revoked/invalid token
-      description: Public read-only view of a shared trip timeline, pins and document
-        list; returns not-available for revoked/invalid tokens.
-      operationId: get_share_token
+      summary: Public read-only view of a trip's timeline, pins and documents for
+        a valid active link; 404 when revoked or invalid.
+      description: Public read-only view of a trip's timeline, pins and documents
+        for a valid active link; 404 when revoked or invalid.
+      operationId: get_shared_token
       parameters:
       - name: token
         in: path
@@ -198,27 +204,25 @@ paths:
           type: string
       responses:
         '200':
-          description: '{destination, start_date, end_date, days: [...]} or 404'
+          description: 200 {trip read-only} or 404
       security:
       - bearerAuth: []
   /trips:
     get:
-      summary: List the signed-in user's trips with destination and dates; empty list
-        for new users.
-      description: List the signed-in user's trips with destination and dates; empty
-        list for new users.
+      summary: List the signed-in user's trips for the dashboard.
+      description: List the signed-in user's trips for the dashboard.
       operationId: get_trips
       parameters: []
       responses:
         '200':
-          description: '[{id, destination, start_date, end_date}]'
+          description: 200 [{trip}]
       security:
       - bearerAuth: []
     post:
-      summary: Create a trip; requires destination and end_date on or after start_date,
-        else field errors.
-      description: Create a trip; requires destination and end_date on or after start_date,
-        else field errors.
+      summary: Create a trip; end_date must be on or after start_date and destination
+        is required.
+      description: Create a trip; end_date must be on or after start_date and destination
+        is required.
       operationId: post_trips
       parameters: []
       requestBody:
@@ -229,13 +233,13 @@ paths:
               description: '{destination, start_date, end_date}'
       responses:
         '200':
-          description: '{id, destination, start_date, end_date}'
+          description: 201 {trip} or 422
       security:
       - bearerAuth: []
   /trips/{trip_id}:
     get:
-      summary: Get one owned trip with its day-by-day timeline, items and pins.
-      description: Get one owned trip with its day-by-day timeline, items and pins.
+      summary: Get one owned trip.
+      description: Get one owned trip.
       operationId: get_trips_trip_id
       parameters:
       - name: trip_id
@@ -245,15 +249,14 @@ paths:
           type: string
       responses:
         '200':
-          description: '{id, destination, start_date, end_date, days: [{date, items:
-            [...]}]}'
+          description: 200 {trip} or 403/404
       security:
       - bearerAuth: []
     patch:
-      summary: Edit a trip's destination/dates; warns when new dates exclude days
-        that still have items (client confirms before save).
-      description: Edit a trip's destination/dates; warns when new dates exclude days
-        that still have items (client confirms before save).
+      summary: Edit destination/dates; warns (via warn flag) when new dates exclude
+        days that have items.
+      description: Edit destination/dates; warns (via warn flag) when new dates exclude
+        days that have items.
       operationId: patch_trips_trip_id
       parameters:
       - name: trip_id
@@ -266,17 +269,16 @@ paths:
           application/json:
             schema:
               type: object
-              description: '{destination?, start_date?, end_date?, confirm_items_outside?}'
+              description: '{destination?, start_date?, end_date?, confirm_out_of_range?}'
       responses:
         '200':
-          description: '{id, destination, start_date, end_date}'
+          description: 200 {trip} or 409 items_out_of_range or 422
       security:
       - bearerAuth: []
     delete:
-      summary: Delete an owned trip and all its items, pins and documents after explicit
+      summary: Delete a trip with its items, pins and documents after explicit confirmation.
+      description: Delete a trip with its items, pins and documents after explicit
         confirmation.
-      description: Delete an owned trip and all its items, pins and documents after
-        explicit confirmation.
       operationId: delete_trips_trip_id
       parameters:
       - name: trip_id
@@ -286,15 +288,15 @@ paths:
           type: string
       responses:
         '200':
-          description: 204 No Content
+          description: '204'
       security:
       - bearerAuth: []
   /trips/{trip_id}/items:
     post:
-      summary: Add a typed item to a day within the trip range; validates required
-        fields per type and orders by time.
-      description: Add a typed item to a day within the trip range; validates required
-        fields per type and orders by time.
+      summary: Add a typed item (flight, accommodation, activity, transport, note)
+        with per-type required fields.
+      description: Add a typed item (flight, accommodation, activity, transport, note)
+        with per-type required fields.
       operationId: post_trips_trip_id_items
       parameters:
       - name: trip_id
@@ -307,19 +309,16 @@ paths:
           application/json:
             schema:
               type: object
-              description: '{type, title, day_date, start_time?, details?, place?}'
+              description: '{type, title, item_date, item_time?, details?, location?}'
       responses:
         '200':
-          description: '{id, type, title, day_date, start_time, details, place_name,
-            latitude, longitude}'
+          description: 201 {item} or 422
       security:
       - bearerAuth: []
   /trips/{trip_id}/share:
     post:
-      summary: Enable sharing and generate (or return) a view-only link token for
-        the trip.
-      description: Enable sharing and generate (or return) a view-only link token
-        for the trip.
+      summary: Enable sharing and return the view-only link token.
+      description: Enable sharing and return the view-only link token.
       operationId: post_trips_trip_id_share
       parameters:
       - name: trip_id
@@ -335,7 +334,7 @@ paths:
               description: none
       responses:
         '200':
-          description: '{token, url, active: true}'
+          description: 201 {share_url, token}
       security:
       - bearerAuth: []
     delete:
@@ -350,7 +349,23 @@ paths:
           type: string
       responses:
         '200':
-          description: 204 No Content
+          description: '204'
+      security:
+      - bearerAuth: []
+  /trips/{trip_id}/timeline:
+    get:
+      summary: Return one day entry per date in range with items in time order.
+      description: Return one day entry per date in range with items in time order.
+      operationId: get_trips_trip_id_timeline
+      parameters:
+      - name: trip_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 200 {days:[{date, items:[...]}]}
       security:
       - bearerAuth: []
 components:
@@ -392,6 +407,9 @@ components:
         token_hash:
           type: string
         expires_at:
+          type: string
+          format: date-time
+        revoked_at:
           type: string
           format: date-time
         created_at:
@@ -443,16 +461,14 @@ components:
           type: string
         title:
           type: string
-        day_date:
+        item_date:
           type: string
           format: date
-        start_time:
+        item_time:
           type: string
         details:
           type: string
-        place_name:
-          type: string
-        place_address:
+        location_name:
           type: string
         latitude:
           type: number
@@ -466,7 +482,7 @@ components:
       - trip_id
       - type
       - title
-      - day_date
+      - item_date
       - created_at
     documents:
       type: object
@@ -475,6 +491,9 @@ components:
           type: string
           format: uuid
         item_id:
+          type: string
+          format: uuid
+        user_id:
           type: string
           format: uuid
         filename:
@@ -491,6 +510,7 @@ components:
       required:
       - id
       - item_id
+      - user_id
       - filename
       - s3_key
       - content_type
@@ -505,16 +525,19 @@ components:
         trip_id:
           type: string
           format: uuid
-        token:
+        token_hash:
           type: string
         active:
           type: boolean
         created_at:
           type: string
           format: date-time
+        revoked_at:
+          type: string
+          format: date-time
       required:
       - id
       - trip_id
-      - token
+      - token_hash
       - active
       - created_at

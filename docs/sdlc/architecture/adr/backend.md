@@ -2,7 +2,7 @@
 # ADR-0002: Use FastAPI 0.115 for Backend
 
 Status: Accepted  
-Date: 2026-11-27
+Date: 2026-12-02
 
 ## Context and Problem Statement
 
@@ -16,9 +16,9 @@ Which Backend technology does the project use? Decided in architecture v1.
 
 ## Decision Outcome
 
-Chosen option: FastAPI 0.115, because The workload is well-scoped JSON endpoints for accounts, trips, items, documents and share links; FastAPI 0.115 gives request validation that protects trip/item data and auto-generated docs that speed React wiring. It enforces owner-only access and opaque session tokens centrally.
+Chosen option: FastAPI 0.115, because The API is well-bounded JSON over accounts, trips, items, documents and share links; FastAPI 0.115 gives Pydantic validation that guards trip/item payloads and auto-generated docs that speed React wiring.
 
 ## Consequences
 
-Being async and lean, cross-cutting concerns (sessions, ownership guard, S3 brokering) are assembled from libraries rather than a batteries-included framework, which this design lists explicitly in packages.
+Async file handling and S3 presigning are explicit code rather than framework magic; kept simple with a thin storage module.
 <!-- sdlc:auto:end adr -->

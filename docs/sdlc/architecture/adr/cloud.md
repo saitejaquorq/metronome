@@ -2,7 +2,7 @@
 # ADR-0004: Use AWS for Cloud
 
 Status: Accepted  
-Date: 2026-11-27
+Date: 2026-12-02
 
 ## Context and Problem Statement
 
@@ -16,9 +16,9 @@ Which Cloud technology does the project use? Decided in architecture v1.
 
 ## Decision Outcome
 
-Chosen option: AWS, because One provider supplies S3 document storage, managed PostgreSQL (RDS) and app hosting (App Runner) with a low-cost starting tier, matching a free-at-launch global consumer product that can grow region by region.
+Chosen option: AWS, because One provider supplies S3 document storage, managed RDS PostgreSQL 16 and container hosting with a low starting tier, matching the free-at-launch, grow-by-region goal.
 
 ## Consequences
 
-Ties operations to AWS services; the design keeps the API portable by talking to S3 and Postgres through standard SDKs/drivers.
+Some AWS-specific configuration (IAM, presigned URLs); isolated inside the storage module to keep the app portable.
 <!-- sdlc:auto:end adr -->
